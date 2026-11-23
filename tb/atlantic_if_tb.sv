@@ -1,24 +1,25 @@
 /* verilator lint_off UNUSEDSIGNAL */
+`timescale 1ns/1ps
+
 module atlantic_if_tb;
     // inputs
     logic clk;
     logic reset;
+
     logic read_en;
     logic write_en;
-    logic [31:0] write_data;
+    logic [DATA_WIDTH-1:0] write_data;
     logic sop;
     logic eop;
 
     // outputs
-    logic [31:0] read_data;
+    logic [DATA_WIDTH-1:0] read_data;
     logic empty;
     logic full;
     logic sop_out;
     logic eop_out;
 
-    always #5 clk = ~clk;
-
-    atlantic_if dut (
+    atlantic_if DUT (
         .clk(clk),
         .reset(reset),
         .read_en(read_en),
@@ -26,6 +27,7 @@ module atlantic_if_tb;
         .write_data(write_data),
         .sop(sop),
         .eop(eop),
+
         .read_data(read_data),
         .empty(empty),
         .full(full),
@@ -33,38 +35,7 @@ module atlantic_if_tb;
         .eop_out(eop_out)
     );
 
-
-    task check_read_cycle(
-        logic [31:0] expected_data,
-        logic expected_sop,
-        logic expected_eop,
-        logic expected_empty
-    );
-        if (expected_data !== read_data) begin
-            $error("FAIL: EXPECTED: %h | RECEIVED: %h", expected_data, read_data);
-        end else begin
-            $display("PASS: READ DATA MATCHES");
-        end
-        
-        if (expected_sop !== sop_out) begin
-            $error("FAIL: EXPECTED: %b | RECEIVED: %b", expected_sop, sop_out);
-        end else begin
-            $display("PASS: SOP DATA MATCHES");
-        end
-
-        if (expected_eop !== eop_out) begin
-            $error("FAIL: EXPECTED: %b | RECEIVED: %b", expected_eop, eop_out);
-        end else begin
-            $display("PASS: EOP DATA MATCHES");
-        end
-
-        if (expected_empty !== empty) begin
-            $error("FAIL: EXPECTED: %b | RECEIVED: %b", expected_empty, empty);
-        end else begin
-            $display("PASS: EMPTY DATA MATCHES");
-        end
-
-    endtask
+    always #5 clk = ~clk;
 
     initial begin
         $dumpfile("sim/atlantic_if_tb.vcd");
@@ -77,30 +48,181 @@ module atlantic_if_tb;
         write_data = '0;
         sop = 0;
         eop = 0;
-    
-        #10;
+
+        @(negedge clk);
         reset = 0;
 
-        // write 1 packet, read 1 packet back
+        // check reset
         @(posedge clk);
+        // data: 00000000, sop: 0, eop: 0, empty: 1, full: 0
+        check_outputs(32'b0, 0, 0, 1, 0);
+
+        @(negedge clk);
         write_en = 1;
-        write_data = 32'hA0B0C0D0;
+        read_en = 0;
+        write_data = 32'HAAAAAAAA;
         sop = 1;
         eop = 1;
 
         @(posedge clk);
+        // data: 00000000, sop: 0, eop: 0, empty: 0, full: 0
+        check_outputs(32'b0, 0, 0, 0, 0);
+
+        @(negedge clk);
         write_en = 0;
         read_en = 1;
 
-        @(posedge clk)
+        @(posedge clk);
+        // data: 00000000, sop: 1, eop: 0, empty: 1, full: 0
+        check_outputs(32'HAAAAAAAA, 1, 1, 1, 0);
+
+        /*
+        write a 3 word packet
+        read back the 3 word packet
+        */
+
+        // first word 
+        @(negedge clk);
+        write_en = 1;
         read_en = 0;
+        write_data = 32'H11111111;
+        sop = 1;
+        eop = 0;
 
-        #1;
-        check_read_cycle(32'hA0B0C0D0, 1, 1, 1);
+        @(posedge clk);
 
-        #20
+        // second word
+        @(negedge clk);
+        write_en = 1;
+        read_en = 0;
+        write_data = 32'HBBBBBBBB;
+        sop = 0;
+        eop = 0;
 
-        $finish;
+        // third/last word
+        @(negedge clk);
+        write_en = 1;
+        read_en = 0;
+        write_data = 32'HCCCCCCCC;
+        sop = 0;
+        eop = 1;
+
+
+        // stop write start read
+        @(negedge clk);
+        write_en = 0;
+        read_en = 1;
+
+        @(posedge clk);
+        // data: 32'H11111111, SOP: 1, EOP: 0, empty: 0, full: 0 
+        check_outputs(32'H11111111, 1, 0, 0, 0);
+
+        @(posedge clk);
+        // data: 32'HBBBBBBBB, SOP: 0, EOP: 0, empty: 0, full: 0 
+        check_outputs(32'HBBBBBBBB, 0, 0, 0, 0);
+
+        @(posedge clk);
+        // data: 32'HCCCCCCCC, SOP: 0, EOP: 1, empty: 1, full: 0 
+        check_outputs(32'HCCCCCCCC, 0, 1, 1, 0);
+
+        /*
+        Full and Overflow protection
+        */
+
+        // inject a 16 word packet
+        for (int i = 0; i < 16; i++) begin
+            @(negedge clk);
+            write_en = 1;
+            read_en = 0;
+            write_data = {i[3:0], 28'H0000000};
+            sop = (i == 0) ? 1 : 0;
+            eop = (i == 15) ? 1 : 0;
+        end
+
+        // attempt to add another packet
+        @(negedge clk);
+        write_en = 1;
+        read_en = 0;
+        write_data = 32'HAAAAAAAA;
+        sop = 1;
+        eop = 0;
+
+        @(posedge clk);
+        check_outputs(32'HCCCCCCCC, 0, 1, 0, 1);
+
+        // read all packets back
+        @(negedge clk);
+        write_en = 0;
+        read_en = 1;
+
+        for (int i = 0; i < 16; i++) begin
+            logic [DATA_WIDTH - 1:0] expected_data;
+            logic expected_sop;
+            logic expected_eop;
+            logic expected_empty;
+            logic expected_full;
+            
+            @(posedge clk);
+            expected_data = {i[3:0], 28'H0000000};
+            expected_sop = (i == 0) ? 1 : 0;
+            expected_eop = (i == 15) ? 1: 0;
+            expected_empty = (i == 15) ? 1 : 0;
+            expected_full = 0;
+
+            check_outputs(expected_data, expected_sop, expected_eop, expected_empty, expected_full);
+
+        end
+
+        @(negedge clk);
+        write_en = 0;
+        read_en = 0;
+        write_data = '0;
+        sop = 0;
+        eop = 0;
+
+        #10
+        $finish();
+
     end
+
+    task check_outputs(
+        logic [DATA_WIDTH-1:0] expected_data, 
+        logic expected_sop, 
+        logic expected_eop, 
+        logic expected_empty, 
+        logic expected_full);
+        
+        #1;
+        if (expected_data === read_data) begin
+            $display("PASS: Read data is correct");
+        end
+        else begin
+            $error("FAIL: READ EXPECTED: %0d | ACTUAL: %0d", expected_data, read_data);
+        end
+        if (expected_sop === sop_out) begin
+            $display("PASS: SOP is correct");
+        end
+        else begin
+            $error("FAIL: SOP EXPECTED: %0d | ACTUAL: %0d", expected_sop, sop_out);
+        end
+        if (expected_eop === eop_out) begin
+            $display("PASS: EOP is correct");
+        end
+        else begin
+            $error("FAIL: EOP EXPECTED: %0d | ACTUAL: %0d", expected_eop, eop_out);
+        end
+        if (expected_empty === empty) begin
+            $display("PASS: Empty is correct");
+        end
+        else begin
+            $error("FAIL: EMPTY EXPECTED: %0d | ACTUAL: %0d", expected_empty, empty);
+        end
+        if (expected_full === full) begin
+            $display("PASS: Full is correct");
+        end
+        else begin
+            $error("FAIL: FULL EXPECTED: %0d | ACTUAL: %0d", expected_full, full);
+        end
+    endtask
 
 endmodule
