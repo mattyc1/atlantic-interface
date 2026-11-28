@@ -73,7 +73,7 @@ module atlantic_if_tb;
         read_en = 1;
 
         @(posedge clk);
-        // data: 00000000, sop: 1, eop: 0, empty: 1, full: 0
+        // data: 00000000, sop: 1, eop: 1, empty: 1, full: 0
         check_outputs(32'HAAAAAAAA, 1, 1, 1, 0);
 
         /*
@@ -130,13 +130,13 @@ module atlantic_if_tb;
         */
 
         // inject a 16 word packet
-        for (int i = 0; i < 16; i++) begin
+        for (int i = 0; i < DEPTH; i++) begin
             @(negedge clk);
             write_en = 1;
             read_en = 0;
             write_data = {i[3:0], 28'H0000000};
             sop = (i == 0) ? 1 : 0;
-            eop = (i == 15) ? 1 : 0;
+            eop = (i == DEPTH - 1) ? 1 : 0;
         end
 
         // attempt to add another packet
@@ -173,6 +173,124 @@ module atlantic_if_tb;
 
         end
 
+        /*
+        Empty and underflow protection
+        */  
+
+        // trigger a read on an empty FIFO
+        @(negedge clk);
+        write_en = 0;
+        read_en = 1;
+
+        @(posedge clk);
+        // hold previous data since read should not have gone through (they are FF)
+        check_outputs(32'HF0000000, 0, 1, 1, 0);
+
+        // write a 1 word packet 
+        @(negedge clk);
+        read_en = 0;
+        write_en = 1;
+        write_data = 32'H55555555;
+        sop = 1;
+        eop = 1;
+
+        // read the 1 word packet back
+        @(negedge clk);
+        read_en = 1;
+        write_en = 0;
+
+        // check the output of the packet
+        @(posedge clk);
+        // data: 32'H55555555, sop: 1, eop: 1, empty: 0
+        check_outputs(32'H55555555, 1, 1, 1, 0);
+
+        /*
+        Check read && write on same edge
+        3 cases:
+            1. empty FIFO: cannot read but executes write
+            2. partially filled FIFO: will read and write
+            3. full FIFO: cannot write but executres read
+        */
+
+        // call read and write in empty FIFO
+        @(negedge clk);
+        write_en = 1;
+        write_data = 32'H11111111;
+        sop = 1;
+        eop = 1;
+
+        read_en = 1;
+
+        @(negedge clk);
+        write_en = 0;
+        read_en = 1;
+
+        @(posedge clk);
+        // read back the write, FIFO should be empty
+        check_outputs(32'H11111111, 1, 1, 1, 0);
+
+        /*
+        check partially filled FIFO
+        */
+        @(negedge clk);
+        write_en = 1;
+        write_data = 32'HAAAAAAAA;
+        sop = 1;
+        eop = 0;
+
+        read_en = 0;
+
+        @(negedge clk);
+        write_data = 32'HBBBBBBBB;
+        sop = 0;
+        eop = 1;
+        
+        read_en = 1;
+
+        @(posedge clk);
+        // read back last added packet, then write packet
+        check_outputs(32'HAAAAAAAA, 1, 0, 0, 0);
+
+        // check written packet
+        @(negedge clk);
+        write_en = 0;
+        read_en = 1;
+
+        @(posedge clk);
+        check_outputs(32'HBBBBBBBB, 0, 1, 1, 0);
+
+        /*
+        Check full FIFO
+        */
+
+        // populate FIFO
+        for (int i = 0; i < DEPTH; i++) begin
+            @(negedge clk);
+            write_en = 1;
+            sop = (i == 0 ? 1 : 0);
+            eop = (i == DEPTH - 1 ? 1 : 0);
+            write_data = i * 32'H11111111;
+
+            read_en = 0;
+        end
+
+        // check if FIFO is full
+        @(posedge clk);
+        check_outputs(32'HBBBBBBBB, 0, 1, 0, 1);
+
+        @(negedge clk);
+        write_en = 1;
+        write_data = 32'HAAAAAAAA;
+        sop = 1;
+        eop = 1;
+
+        read_en = 1;
+
+        @(posedge clk);
+        check_outputs(32'H0000000, 1, 0, 0, 0);
+
+        
+
         @(negedge clk);
         write_en = 0;
         read_en = 0;
@@ -197,7 +315,7 @@ module atlantic_if_tb;
             $display("PASS: Read data is correct");
         end
         else begin
-            $error("FAIL: READ EXPECTED: %0d | ACTUAL: %0d", expected_data, read_data);
+            $error("FAIL: READ EXPECTED: %0h | ACTUAL: %0h", expected_data, read_data);
         end
         if (expected_sop === sop_out) begin
             $display("PASS: SOP is correct");
