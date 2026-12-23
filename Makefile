@@ -34,7 +34,7 @@ $(SIM_DIR)/V$(TOP): $(RTL) $(TB)
 		$(COMMON_FLAGS)
 
 lint:
-	$(VERILATOR) --lint-only $(COMMON_FLAGS)
+	$(VERILATOR) --lint-only --timing $(COMMON_FLAGS)
 
 waves:
 	@if [ ! -f "$(VCD)" ]; then \
