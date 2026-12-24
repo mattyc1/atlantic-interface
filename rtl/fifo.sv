@@ -1,17 +1,11 @@
 `timescale 1ns / 1ps
 
-localparam DATA_WIDTH = 32; // 32 bits per packet
-localparam DEPTH = 16; // 16 packets
-localparam logic [$clog2(DEPTH)-1:0] MAX_PTR = ($clog2(DEPTH))'(DEPTH - 1);
 
-// compresses logic into one contiguous vector
-typedef struct packed {
-    logic [DATA_WIDTH-1:0] data;
-    logic                  sop;
-    logic                  eop;
-} fifo_entry_t;
+module fifo #(
+    parameter int unsigned DATA_WIDTH = 32, // 32 bits per packet
+    parameter int unsigned DEPTH = 16 // 16 words of 32 bit data
 
-module fifo (
+)(
     input logic clk,
     input logic reset,
     input logic read_en,
@@ -28,11 +22,25 @@ module fifo (
     output logic eop_out
 
 );
+    // internal local params
+    localparam logic [$clog2(DEPTH)-1:0] MAX_PTR = ($clog2(DEPTH))'(DEPTH - 1);
+    localparam int unsigned COUNTER_WIDTH = $clog2(DEPTH + 1);
+
+
+    // internal typedefs
+    typedef struct packed {
+        logic [DATA_WIDTH-1:0] data;
+        logic                  sop;
+        logic                  eop;
+    } fifo_entry_t;
+
+    // internal signals
     fifo_entry_t memory [0:MAX_PTR]; // array of fifo_entry_t structs
     logic [$clog2(DEPTH)-1:0] write_pointer;
     logic [$clog2(DEPTH)-1:0] read_pointer;
-    logic [$clog2(DEPTH):0] counter;
+    logic [COUNTER_WIDTH-1:0] counter;
 
+    // sequential logic
     always_ff @ (posedge clk or posedge reset) begin
         if (reset) begin
             write_pointer <= 0;
@@ -141,8 +149,9 @@ module fifo (
         end
     end
 
+    // combinational logic
     always_comb begin
-        if (counter == DEPTH) begin
+        if (counter == (COUNTER_WIDTH)'(DEPTH)) begin
             full = 1;
         end
         else begin
