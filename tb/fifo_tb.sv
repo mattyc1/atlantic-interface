@@ -61,18 +61,18 @@ module fifo_tb #(
         // check reset
         @(posedge clk);
         // data: 00000000, sop: 0, eop: 0, empty: 1, full: 0
-        check_outputs(32'b0, 0, 0, 1, 0);
+        check_outputs('0, 0, 0, 1, 0);
 
         @(negedge clk);
         write_en = 1;
         read_en = 0;
-        write_data = 32'HAAAAAAAA;
+        write_data = {(DATA_WIDTH/4){4'HA}};
         sop = 1;
         eop = 1;
 
         @(posedge clk);
         // data: 00000000, sop: 0, eop: 0, empty: 0, full: 0
-        check_outputs(32'b0, 0, 0, 0, 0);
+        check_outputs('0, 0, 0, 0, 0);
 
         @(negedge clk);
         write_en = 0;
@@ -80,7 +80,7 @@ module fifo_tb #(
 
         @(posedge clk);
         // data: 00000000, sop: 1, eop: 1, empty: 1, full: 0
-        check_outputs(32'HAAAAAAAA, 1, 1, 1, 0);
+        check_outputs({(DATA_WIDTH/4){4'HA}}, 1, 1, 1, 0);
 
         /*
         write a 3 word packet
@@ -91,7 +91,7 @@ module fifo_tb #(
         @(negedge clk);
         write_en = 1;
         read_en = 0;
-        write_data = 32'H11111111;
+        write_data = '1;
         sop = 1;
         eop = 0;
 
@@ -101,7 +101,7 @@ module fifo_tb #(
         @(negedge clk);
         write_en = 1;
         read_en = 0;
-        write_data = 32'HBBBBBBBB;
+        write_data = {(DATA_WIDTH/4){4'HB}};
         sop = 0;
         eop = 0;
 
@@ -109,7 +109,7 @@ module fifo_tb #(
         @(negedge clk);
         write_en = 1;
         read_en = 0;
-        write_data = 32'HCCCCCCCC;
+        write_data = {(DATA_WIDTH/4){4'HC}};
         sop = 0;
         eop = 1;
 
@@ -120,16 +120,16 @@ module fifo_tb #(
         read_en = 1;
 
         @(posedge clk);
-        // data: 32'H11111111, SOP: 1, EOP: 0, empty: 0, full: 0 
-        check_outputs(32'H11111111, 1, 0, 0, 0);
+        // data: '1, SOP: 1, EOP: 0, empty: 0, full: 0 
+        check_outputs('1, 1, 0, 0, 0);
 
         @(posedge clk);
-        // data: 32'HBBBBBBBB, SOP: 0, EOP: 0, empty: 0, full: 0 
-        check_outputs(32'HBBBBBBBB, 0, 0, 0, 0);
+        // data: {DATA_WIDTH{'HB}}, SOP: 0, EOP: 0, empty: 0, full: 0 
+        check_outputs({(DATA_WIDTH/4){4'HB}}, 0, 0, 0, 0);
 
         @(posedge clk);
-        // data: 32'HCCCCCCCC, SOP: 0, EOP: 1, empty: 1, full: 0 
-        check_outputs(32'HCCCCCCCC, 0, 1, 1, 0);
+        // data: {DATA_WIDTH{'HC}}, SOP: 0, EOP: 1, empty: 1, full: 0 
+        check_outputs({(DATA_WIDTH/4){4'HC}}, 0, 1, 1, 0);
 
         /*
         Full and Overflow protection
@@ -140,7 +140,7 @@ module fifo_tb #(
             @(negedge clk);
             write_en = 1;
             read_en = 0;
-            write_data = {i[3:0], 28'H0000000};
+            write_data = {i[3:0], {(DATA_WIDTH - 4){1'B0}}};
             sop = (i == 0) ? 1 : 0;
             eop = (i == DEPTH - 1) ? 1 : 0;
         end
@@ -149,12 +149,12 @@ module fifo_tb #(
         @(negedge clk);
         write_en = 1;
         read_en = 0;
-        write_data = 32'HAAAAAAAA;
+        write_data = {(DATA_WIDTH/4){4'HA}};
         sop = 1;
         eop = 0;
 
         @(posedge clk);
-        check_outputs(32'HCCCCCCCC, 0, 1, 0, 1);
+        check_outputs({(DATA_WIDTH/4){4'HC}}, 0, 1, 0, 1);
 
         // read all packets back
         @(negedge clk);
@@ -169,10 +169,10 @@ module fifo_tb #(
             logic expected_full;
             
             @(posedge clk);
-            expected_data = {i[3:0], 28'H0000000};
+            expected_data = {i[3:0], {(DATA_WIDTH - 4){1'B0}}};
             expected_sop = (i == 0) ? 1 : 0;
-            expected_eop = (i == 15) ? 1: 0;
-            expected_empty = (i == 15) ? 1 : 0;
+            expected_eop = (i == DEPTH - 1) ? 1: 0;
+            expected_empty = (i == DEPTH - 1) ? 1 : 0;
             expected_full = 0;
 
             check_outputs(expected_data, expected_sop, expected_eop, expected_empty, expected_full);
@@ -190,13 +190,13 @@ module fifo_tb #(
 
         @(posedge clk);
         // hold previous data since read should not have gone through (they are FF)
-        check_outputs(32'HF0000000, 0, 1, 1, 0);
+        check_outputs({4'(DEPTH-1), {(DATA_WIDTH - 4){'0}}}, 0, 1, 1, 0);
 
         // write a 1 word packet 
         @(negedge clk);
         read_en = 0;
         write_en = 1;
-        write_data = 32'H55555555;
+        write_data = {(DATA_WIDTH/4){4'H5}};
         sop = 1;
         eop = 1;
 
@@ -207,8 +207,8 @@ module fifo_tb #(
 
         // check the output of the packet
         @(posedge clk);
-        // data: 32'H55555555, sop: 1, eop: 1, empty: 0
-        check_outputs(32'H55555555, 1, 1, 1, 0);
+        // data: {DATA_WIDTH{'H5}}, sop: 1, eop: 1, empty: 0
+        check_outputs({(DATA_WIDTH/4){4'H5}}, 1, 1, 1, 0);
 
         /*
         Check read && write on same edge
@@ -221,7 +221,7 @@ module fifo_tb #(
         // call read and write in empty FIFO
         @(negedge clk);
         write_en = 1;
-        write_data = 32'H11111111;
+        write_data = '1;
         sop = 1;
         eop = 1;
 
@@ -233,21 +233,21 @@ module fifo_tb #(
 
         @(posedge clk);
         // read back the write, FIFO should be empty
-        check_outputs(32'H11111111, 1, 1, 1, 0);
+        check_outputs('1, 1, 1, 1, 0);
 
         /*
         check partially filled FIFO
         */
         @(negedge clk);
         write_en = 1;
-        write_data = 32'HAAAAAAAA;
+        write_data = {(DATA_WIDTH/4){4'HA}};
         sop = 1;
         eop = 0;
 
         read_en = 0;
 
         @(negedge clk);
-        write_data = 32'HBBBBBBBB;
+        write_data = {(DATA_WIDTH/4){4'HB}};
         sop = 0;
         eop = 1;
         
@@ -255,7 +255,7 @@ module fifo_tb #(
 
         @(posedge clk);
         // read back last added packet, then write packet
-        check_outputs(32'HAAAAAAAA, 1, 0, 0, 0);
+        check_outputs({(DATA_WIDTH/4){4'HA}}, 1, 0, 0, 0);
 
         // check written packet
         @(negedge clk);
@@ -263,7 +263,7 @@ module fifo_tb #(
         read_en = 1;
 
         @(posedge clk);
-        check_outputs(32'HBBBBBBBB, 0, 1, 1, 0);
+        check_outputs({(DATA_WIDTH/4){4'HB}}, 0, 1, 1, 0);
 
         /*
         Check full FIFO
@@ -275,25 +275,25 @@ module fifo_tb #(
             write_en = 1;
             sop = (i == 0 ? 1 : 0);
             eop = (i == DEPTH - 1 ? 1 : 0);
-            write_data = i * 32'H11111111;
+            write_data = {(DATA_WIDTH/4){i[3:0]}};
 
             read_en = 0;
         end
 
         // check if FIFO is full
         @(posedge clk);
-        check_outputs(32'HBBBBBBBB, 0, 1, 0, 1);
+        check_outputs({(DATA_WIDTH/4){4'HB}}, 0, 1, 0, 1);
 
         @(negedge clk);
         write_en = 1;
-        write_data = 32'HAAAAAAAA;
+        write_data = {(DATA_WIDTH/4){4'HA}};
         sop = 1;
         eop = 1;
 
         read_en = 1;
 
         @(posedge clk);
-        check_outputs(32'H0000000, 1, 0, 0, 0);
+        check_outputs('0, 1, 0, 0, 0);
 
         
 
