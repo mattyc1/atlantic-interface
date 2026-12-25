@@ -1,4 +1,7 @@
-module atlantic_if (
+module atlantic_if #(
+    parameter int unsigned DATA_WIDTH = 32,
+    parameter int unsigned DEPTH = 16
+)(
     input logic clk,
     input logic reset,
 
@@ -21,7 +24,10 @@ module atlantic_if (
     logic fifo_read_en;
 
 
-    fifo FIFO (
+    fifo #(
+        .DATA_WIDTH(DATA_WIDTH),
+        .DEPTH(DEPTH)
+    ) FIFO (
         .clk(clk),
         .reset(reset),
         .read_en(fifo_read_en),
